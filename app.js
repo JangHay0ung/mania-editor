@@ -2759,11 +2759,23 @@ const testPlay = {
 };
 function testPlayNoteTime(n) { return n.time + testPlay.localOffsetMs; }
 function testPlayNoteEndTime(n) { return n.endTime === undefined ? undefined : n.endTime + testPlay.localOffsetMs; }
+function testPlayUpdateBottomStats() {
+    const offsetEl = $("tpBottomOffset"), errorEl = $("tpBottomError");
+    if (offsetEl) offsetEl.textContent = `${testPlay.localOffsetMs > 0 ? "+" : ""}${testPlay.localOffsetMs} ms`;
+    if (errorEl) {
+        if (testPlay.lastClickError == null) errorEl.textContent = "—";
+        else {
+            const error = Math.round(testPlay.lastClickError);
+            errorEl.textContent = `${error > 0 ? "+" : ""}${error} ms`;
+        }
+    }
+}
 function testPlaySetOffset(value) {
     const v = Math.max(-500, Math.min(500, Math.round(Number(value) || 0)));
     testPlay.localOffsetMs = v;
     const input = $("tpLocalOffset"); if (input) input.value = String(v);
     const label = $("tpLocalOffsetValue"); if (label) label.textContent = `${v > 0 ? "+" : ""}${v} ms`;
+    testPlayUpdateBottomStats();
 }
 const TP_KEY_STORAGE = "osu-mania-testplay-keymaps-v1";
 let tpKeyMaps = {};
@@ -2922,6 +2934,8 @@ function testPlayResize() {
     testPlay.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 function testPlayStart() {
+    // 테스트플레이를 시작할 때 UI 입력값을 내부 오프셋 상태와 동기화한다.
+    testPlaySetOffset($("tpLocalOffset")?.value ?? testPlay.localOffsetMs);
     if (!engine.buffer) { toast("먼저 음원을 불러와 주세요."); return; }
     if (!editor.notes.length) { toast("플레이할 노트가 없습니다."); return; }
     testPlay.savedTime = engine.timeMs;
@@ -2937,6 +2951,7 @@ function testPlayStart() {
     testPlay.held.clear();
     testPlay.hitErrors = [];
     testPlay.lastClickError = null;
+    testPlayUpdateBottomStats();
     testPlay.score = 0; testPlay.combo = 0; testPlay.maxCombo = 0; testPlay.comboBonus = 100;
     testPlay.totalScoreUnits = editor.notes.reduce((sum,n)=>sum + (n.endTime !== undefined ? 2 : 1), 0);
     testPlay.counts = { PERFECT_BLUE:0, PERFECT_YELLOW:0, GREAT:0, GOOD:0, BAD:0, MISS:0 };
@@ -2994,6 +3009,7 @@ function testPlayHit(lane) {
     const judge = testPlayJudge(now - noteTime);
     if (!judge) return;
     testPlay.lastClickError = now - noteTime;
+    testPlayUpdateBottomStats();
     best._head = true;
     testPlayRecord(judge, now - noteTime);
     hit.playAt(engine.ctxTimeFor(noteTime), 1);
@@ -3082,9 +3098,7 @@ function testPlayUpdate() {
     }
     if (!engine.playing && now >= engine.durationMs - 30) testPlayFinish();
     $("tpTime").textContent = fmt(now);
-    const offsetEl = $("tpBottomOffset"), errorEl = $("tpBottomError");
-    if (offsetEl) offsetEl.textContent = `${testPlay.localOffsetMs > 0 ? "+" : ""}${testPlay.localOffsetMs} ms`;
-    if (errorEl) errorEl.textContent = testPlay.lastClickError == null ? "—" : `${testPlay.lastClickError > 0 ? "+" : ""}${Math.round(testPlay.lastClickError)} ms`;
+    testPlayUpdateBottomStats();
 }
 function testPlayDraw() {
     if (!testPlay.active) return;

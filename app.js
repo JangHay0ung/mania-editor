@@ -2746,7 +2746,7 @@ async function restoreSession() {
 // ===== 실제 테스트 플레이 =====
 const testPlay = {
     active: false, finished: false, savedTime: 0, notes: [], pending: [], held: new Set(),
-    localOffsetMs: 0, score: 0, combo: 0, maxCombo: 0, counts: { PERFECT_BLUE: 0, PERFECT_YELLOW: 0, GREAT: 0, GOOD: 0, BAD: 0, MISS: 0 },
+    localOffsetMs: 0, lastClickError: null, score: 0, combo: 0, maxCombo: 0, counts: { PERFECT_BLUE: 0, PERFECT_YELLOW: 0, GREAT: 0, GOOD: 0, BAD: 0, MISS: 0 },
     feedback: "READY", feedbackUntil: 0, feedbackJudgeImage: null, hitErrors: [], startAt: 0, scrollSpeed: 1, laneKeys: [], autoplay: false, autoSoundCursor: 0, canvas: $("testPlayCanvas"), ctx: $("testPlayCanvas").getContext("2d"),
     keyMap: {
         4: ["KeyD","KeyF","KeyJ","KeyK"],
@@ -2936,6 +2936,7 @@ function testPlayStart() {
     if (testPlay.autoSoundCursor < 0) testPlay.autoSoundCursor = testPlay.notes.length;
     testPlay.held.clear();
     testPlay.hitErrors = [];
+    testPlay.lastClickError = null;
     testPlay.score = 0; testPlay.combo = 0; testPlay.maxCombo = 0; testPlay.comboBonus = 100;
     testPlay.totalScoreUnits = editor.notes.reduce((sum,n)=>sum + (n.endTime !== undefined ? 2 : 1), 0);
     testPlay.counts = { PERFECT_BLUE:0, PERFECT_YELLOW:0, GREAT:0, GOOD:0, BAD:0, MISS:0 };
@@ -2992,6 +2993,7 @@ function testPlayHit(lane) {
     const noteTime = testPlayNoteTime(best);
     const judge = testPlayJudge(now - noteTime);
     if (!judge) return;
+    testPlay.lastClickError = now - noteTime;
     best._head = true;
     testPlayRecord(judge, now - noteTime);
     hit.playAt(engine.ctxTimeFor(noteTime), 1);
@@ -3080,6 +3082,9 @@ function testPlayUpdate() {
     }
     if (!engine.playing && now >= engine.durationMs - 30) testPlayFinish();
     $("tpTime").textContent = fmt(now);
+    const offsetEl = $("tpBottomOffset"), errorEl = $("tpBottomError");
+    if (offsetEl) offsetEl.textContent = `${testPlay.localOffsetMs > 0 ? "+" : ""}${testPlay.localOffsetMs} ms`;
+    if (errorEl) errorEl.textContent = testPlay.lastClickError == null ? "—" : `${testPlay.lastClickError > 0 ? "+" : ""}${Math.round(testPlay.lastClickError)} ms`;
 }
 function testPlayDraw() {
     if (!testPlay.active) return;
@@ -3227,18 +3232,43 @@ function testPlayDraw() {
     // osu! 스타일 Hit Error Bar: 중앙은 정확한 타이밍, 왼쪽은 EARLY, 오른쪽은 LATE.
     const barW = Math.min(460, Math.max(220, w * 0.58)), barH = 8;
     const barX = (w - barW) / 2, barY = h - 30, centerX = w / 2;
-    g.fillStyle = "rgba(8,12,22,.82)"; g.fillRect(barX - 10, barY - 13, barW + 20, 34);
-    g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(barX, barY, barW, barH);
-    g.fillStyle = "rgba(90,190,255,.32)"; g.fillRect(barX, barY, barW/2, barH);
-    g.fillStyle = "rgba(255,170,90,.32)"; g.fillRect(centerX, barY, barW/2, barH);
+    g.fillStyle = "rgba(8,12,22,.88)"; g.fillRect(barX - 10, barY - 13, barW + 20, 34);
+    const win = testPlayWindows(), maxErr = Math.max(1, win.bad);
+    const bands = [
+        { edge: win.perfectBlue, color: "#39c9e9" },
+        { edge: win.perfectYellow, color: "#e8b936" },
+        { edge: win.great, color: "#36b879" },
+        { edge: win.good, color: "#398bea" },
+        { edge: win.bad, color: "#a855d8" }
+    ];
+    let prev = 0;
+    for (const band of bands) {
+        const x1 = Math.min(barW / 2, prev / maxErr * (barW / 2));
+        const x2 = Math.min(barW / 2, band.edge / maxErr * (barW / 2));
+        if (x2 > x1) {
+            g.globalAlpha = .62;
+            g.fillStyle = band.color;
+            g.fillRect(centerX - x2, barY, x2 - x1, barH);
+            g.fillRect(centerX + x1, barY, x2 - x1, barH);
+            g.globalAlpha = 1;
+        }
+        prev = band.edge;
+    }
+    g.fillStyle = "rgba(255,255,255,.12)";
+    g.fillRect(barX, barY, Math.max(0, centerX - barX - (win.bad / maxErr * barW/2)), barH);
+    g.fillRect(centerX + win.bad / maxErr * (barW/2), barY, Math.max(0, barX + barW - (centerX + win.bad / maxErr * (barW/2))), barH);
     g.fillStyle = "#fff"; g.fillRect(centerX - 1, barY - 4, 2, barH + 8);
     const errNow = performance.now();
+    const judgeColors = {
+        PERFECT_BLUE: "57,201,233", PERFECT_YELLOW: "232,185,54",
+        GREAT: "54,184,121", GOOD: "57,139,234", BAD: "168,85,216", MISS: "220,69,69"
+    };
     for (const ev of testPlay.hitErrors) {
         const age = errNow - ev.at;
         if (age > 2200) continue;
-        const px = centerX + Math.max(-1, Math.min(1, ev.offset / 100)) * (barW/2);
+        const px = centerX + Math.max(-1, Math.min(1, ev.offset / maxErr)) * (barW/2);
         const alpha = Math.max(0, 1 - age/2200);
-        const col = ev.judge.startsWith("PERFECT") ? "143,234,255" : ev.judge === "GREAT" ? "130,255,170" : ev.judge === "GOOD" ? "255,220,100" : ev.judge === "BAD" ? "255,150,90" : "255,90,120";
+        const col = judgeColors[ev.judge] || "255,255,255";
         g.fillStyle = `rgba(${col},${alpha})`;
         g.fillRect(px - 1.5, barY - 7, 3, barH + 14);
     }

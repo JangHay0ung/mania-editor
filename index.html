@@ -82,6 +82,11 @@
   #tpStatsExtra span { white-space:nowrap; }
   #tpStatsExtra strong { color:#fff; margin-left:5px; font-size:13px; }
   #testPlayBottom { display:flex; align-items:center; justify-content:center; padding:5px; background:#151824; font-variant-numeric:tabular-nums; color:#aebbd4; font-size:12px; }
+  #testPlayBottom { gap:18px; flex-wrap:wrap; }
+  .tp-bottom-stat { display:inline-flex; align-items:center; gap:5px; color:#8793aa; font-size:10px; letter-spacing:.04em; }
+  .tp-bottom-stat strong { color:#dce6fa; font-size:12px; letter-spacing:0; }
+  #tpBottomOffset { color:#60a5fa; }
+  #tpBottomError { color:#34d399; }
   #testPlayResult { position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:rgba(5,7,14,.88); }
   @media (max-width:900px) { #testPlayCanvas { width:100%; } #tpStatsPanel { right:8px; bottom:8px; width:min(430px,calc(100% - 16px)); padding:8px 8px 7px; } #tpStatsValues { gap:3px; grid-template-columns:repeat(6,minmax(0,1fr)) minmax(52px,1.1fr); } .tp-stat b { font-size:8px; padding:4px 1px; } .tp-stat span,.tp-stat.rate span { font-size:12px; } #tpStatsExtra { gap:12px; font-size:10px; } #tpStatsExtra strong { font-size:11px; } }
   #testPlayResult.show { display:flex; }
@@ -141,7 +146,7 @@
     </div>
     <div id="testPlayResult"><div class="panel"><h2>플레이 결과</h2><div id="testPlayResultText"></div><p><button id="testPlayAgain" class="on">다시 플레이</button> <button id="testPlayResultExit">편집으로 돌아가기</button></p></div></div>
   </div>
-  <div id="testPlayBottom"><span id="tpTime">00:00.000</span></div>
+  <div id="testPlayBottom"><span id="tpTime">00:00.000</span><span class="tp-bottom-stat">OFFSET <strong id="tpBottomOffset">+0 ms</strong></span><span class="tp-bottom-stat">CLICK ERROR <strong id="tpBottomError">—</strong></span></div>
 </div>
 <div id="pat" class="dlg" hidden>
   <div class="box">

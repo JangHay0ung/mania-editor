@@ -1045,6 +1045,25 @@ class Timeline {
                 g.globalAlpha = alpha;
                 g.fillStyle = LN_BODY;
                 g.fillRect(x, yTop, nw, yHead - yTop);
+                // 꼬리 끝의 조절 영역: 몸통보다 살짝 어둡게 표시하고
+                // 짧은 그립선을 넣어 드래그 가능한 부분을 구분합니다.
+                const handleH = Math.min(20, Math.max(8, yHead - yTop));
+                const hoveringTail = mouse && mouse.x >= x && mouse.x <= x + nw &&
+                    Math.abs(mouse.y - (yTop + handleH / 2)) <= 14;
+                if (selected || hoveringTail) {
+                    g.fillStyle = "rgba(0,0,0,0.22)";
+                    g.fillRect(x, yTop, nw, handleH);
+                    g.strokeStyle = "rgba(255,255,255,0.58)";
+                    g.lineWidth = 1;
+                    const cx = x + nw / 2;
+                    for (let k = 0; k < 2; k++) {
+                        const gy = yTop + handleH / 2 - 2 + k * 4;
+                        g.beginPath();
+                        g.moveTo(cx - 5, gy);
+                        g.lineTo(cx + 5, gy);
+                        g.stroke();
+                    }
+                }
             }
             g.globalAlpha = alpha;
             g.fillStyle = this.laneColor(note.lane);
@@ -1057,11 +1076,18 @@ class Timeline {
                 g.lineWidth = 1;
             }
         };
+        // During tail resizing, hide the original note and draw its live preview
+        // instead. Otherwise a shortened preview is painted over the old, longer
+        // body, making the tail appear not to shrink until mouseup.
+        const replacedDuringPreview = new Set(
+            ghosts.map(gh => gh && gh._replaceNote).filter(Boolean)
+        );
         for (const note of this.editor.notes){
+            if (replacedDuringPreview.has(note)) continue;
             if ((note.endTime ?? note.time) < tBot - 50 || note.time > tTop + 50) continue;
             drawNote(note, 1, s.selected.has(note));
         }
-        for (const gh of ghosts)drawNote(gh, 0.5);
+        for (const gh of ghosts) drawNote(gh, gh && gh._replaceNote ? 0.88 : 0.5);
         // 참조 맵은 작업 레인의 오른쪽에 표시하며 편집 입력에는 관여하지 않아요.
         if (this.referenceMap) {
             const rm = this.referenceMap;
@@ -1899,6 +1925,7 @@ let drag = null;
 let box = null;
 let moving = null;
 let scrub = null;
+let stretch = null;
 const pos = (e)=>{
     const r = cv.getBoundingClientRect();
     return {
@@ -1973,6 +2000,37 @@ cv.addEventListener("mousedown", (e)=>{
         return;
     }
     if (e.button !== 0) return;
+
+    // Shift-drag a selected tap to turn it into a long note.
+    // Dragging an existing LN tail resizes it (or turns it back into a tap).
+    if (hit && e.shiftKey && hit.endTime === undefined) {
+        if (!sel.has(hit)) setSel([hit]);
+        stretch = {
+            kind: "convert",
+            note: hit,
+            start: hit.time,
+            end: hit.time,
+            x0: m.x,
+            y0: m.y
+        };
+        return;
+    }
+    if (hit && hit.endTime !== undefined) {
+        const { judgeY } = tl.layout();
+        const tailY = judgeY - (hit.endTime - cur) * tl.s.pxPerMs;
+        if (Math.abs(m.y - tailY) <= 14 && Math.abs(p.lane - hit.lane) === 0) {
+            if (!sel.has(hit)) setSel([hit]);
+            stretch = {
+                kind: "resize",
+                note: hit,
+                start: hit.time,
+                end: hit.endTime,
+                x0: m.x,
+                y0: m.y
+            };
+            return;
+        }
+    }
     if (mode === "select" || e.shiftKey) {
         if (hit) {
             if (ctrl(e)) {
@@ -2021,6 +2079,15 @@ cv.addEventListener("contextmenu", (e)=>e.preventDefault());
 addEventListener("mousemove", (e)=>{
     mouse = pos(e);
     if (moving && !moving.active && Math.hypot(mouse.x - moving.x0, mouse.y - moving.y0) > 3) moving.active = true;
+    if (stretch) {
+        // 단순 클릭은 길이를 바꾸지 않습니다. 실제 드래그가 시작된 뒤에만
+        // 스냅 위치를 갱신해 기존 꼬리가 한 칸 움직이는 문제를 막습니다.
+        if (Math.hypot(mouse.x - stretch.x0, mouse.y - stretch.y0) > 3) {
+            stretch.moved = true;
+            const p = tl.pick(mouse.x, mouse.y, engine.timeMs);
+            stretch.end = tl.snap(p.time);
+        }
+    }
     if (scrub) engine.seek(tl.overviewTime(mouse.y));
     if (box) {
         box.x1 = mouse.x;
@@ -2039,6 +2106,21 @@ addEventListener("mouseup", (e)=>{
         engine.seek(tl.overviewTime(m.y));
         if (scrub.was) engine.play();
         scrub = null;
+        return;
+    }
+    if (stretch) {
+        const action = stretch;
+        stretch = null;
+        // 누르기만 한 경우에는 원본 노트를 그대로 둡니다.
+        if (!action.moved) return;
+        const end = tl.snap(tl.pick(m.x, m.y, cur).time);
+        const minEnd = action.start + tl.tickAt(action.start) / 2;
+        const neu = {
+            ...action.note,
+            endTime: end >= minEnd ? end : undefined
+        };
+        if (neu.endTime === action.note.endTime) return;
+        if (editor.replace([action.note], [neu])) setSel([neu]);
         return;
     }
     if (moving) {
@@ -3372,7 +3454,17 @@ function frame() {
     if (!testPlay.active) scheduleHits();
     const ghosts = [];
     if (mouse && !box && !scrub) {
-        if (moving) {
+        if (stretch && stretch.moved) {
+            const minEnd = stretch.start + tl.tickAt(stretch.start) / 2;
+            const previewEnd = stretch.end >= minEnd ? stretch.end : undefined;
+            ghosts.push({
+                ...stretch.note,
+                endTime: previewEnd,
+                // Mark the source note so draw() can replace it visually
+                // throughout the drag, including when the tail gets shorter.
+                _replaceNote: stretch.note
+            });
+        } else if (moving) {
             const { dl, dt } = moveDelta(t);
             if (dl || dt) for (const n of moving.base)ghosts.push(shifted(n, dl, dt));
         } else if (drag) {

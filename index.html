@@ -164,8 +164,11 @@
   <div class="box">
     <h3>추가 난이도 생성</h3>
     <label class="f">생성 방식 <select id="diffMode" style="width:220px;padding:4px;background:#29293a;color:#eee;border:1px solid #555;border-radius:4px"><option value="copy">현재 난이도 복사</option><option value="empty">빈 난이도</option></select></label>
-    <label class="f">난이도 이름 <input id="diffVersion" placeholder="예: Insane"></label>
-    <p style="color:#8a8aa0;font-size:12px">기존 난이도는 유지하고 새 .osu 파일을 추가해요. 저장하면 같은 .osz에 포함돼요.</p>
+    <label class="f">레인 수 <select id="diffKeyCount" style="width:220px;padding:4px;background:#29293a;color:#eee;border:1px solid #555;border-radius:4px">
+      <option value="4">4K</option><option value="5">5K</option><option value="6">6K</option><option value="7">7K</option><option value="8">8K</option><option value="9">9K</option>
+    </select></label>
+    <label class="f">난이도 이름 <input id="diffVersion" placeholder="예: extra"></label>
+    <p style="color:#8a8aa0;font-size:12px">새로 만드세요 ㅎㅎ.</p>
     <div class="row"><button id="diffCancel">취소</button><button id="diffCreate" class="on">생성</button></div>
   </div>
 </div>

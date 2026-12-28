@@ -1499,9 +1499,16 @@ $("refFile").onchange = async (e)=>{
 // ───── 추가 난이도 ─────
 $("addDiff").onclick = ()=>{
     if (!session && !engine.fileBytes) { toast("먼저 .osz를 열거나 새 음원을 선택해주세요."); return; }
+    $("diffKeyCount").value = String(tl.s.keyCount);
     $("diffVersion").value = `${tl.s.keyCount}K New`;
     $("diffDlg").hidden = false;
     $("diffVersion").focus();
+};
+$("diffKeyCount").onchange = ()=>{
+    const k = Number($("diffKeyCount").value);
+    if (/^\\dK New$/.test($("diffVersion").value.trim()) || !$("diffVersion").value.trim()) {
+        $("diffVersion").value = `${k}K New`;
+    }
 };
 $("diffCancel").onclick = ()=>$("diffDlg").hidden = true;
 $("diffCreate").onclick = ()=>{
@@ -1513,8 +1520,21 @@ $("diffCreate").onclick = ()=>{
         const built = buildOsz();
         const base = structuredClone(built.map);
         const mode = $("diffMode").value;
+        const oldKeyCount = getKeyCount(base);
+        const newKeyCount = Math.max(4, Math.min(9, Number($("diffKeyCount").value) || oldKeyCount));
         base.metadata.Version = version;
-        if (mode === "empty") base.notes = [];
+        // 키 수가 달라지면 기존 노트의 레인 중심을 기준으로 새 레인에 비례 매핑해요.
+        if (mode === "empty") {
+            base.notes = [];
+        } else if (oldKeyCount !== newKeyCount) {
+            base.notes = base.notes.map(note => ({
+                ...note,
+                lane: Math.max(0, Math.min(newKeyCount - 1,
+                    Math.round(((Number(note.lane) + 0.5) * newKeyCount / oldKeyCount) - 0.5)
+                ))
+            }));
+        }
+        base.difficulty.CircleSize = String(newKeyCount);
         const stem = `${safeName(meta.artist)} - ${safeName(meta.title)} (${safeName(meta.creator)}) [${safeName(version)}].osu`;
         let osuName = stem, n = 2;
         const names = new Set(built.files.map(x=>x.name.toLowerCase()));
@@ -1527,7 +1547,7 @@ $("diffCreate").onclick = ()=>{
             fileName: session?.fileName ?? `${safeName(meta.artist)} - ${safeName(meta.title)}.osz`
         };
         meta = { ...meta, version };
-        tl.s.keyCount = getKeyCount(base);
+        tl.s.keyCount = newKeyCount;
         const bd = Number(base.editor.BeatDivisor);
         tl.s.divisor = DIVS.includes(bd) ? bd : 4;
         editor.load(base.notes.map(n=>({ lane:n.lane, time:n.time, endTime:n.endTime, hitSound:n.hitSound ?? 0, hitSample:n.hitSample ?? "0:0:0:0:" })), withRed(base.timingPoints));
